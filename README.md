@@ -47,6 +47,8 @@ print(workflow.run("  Hello world  "))
 # {'text': 'hello world', 'words': 2}
 ```
 
+Tasks must be synchronous. Returning an awaitable (including from an `async def` task) fails the task with a `TypeError` as the cause of `TaskExecutionError`. The runner closes unstarted native coroutines, never awaits results and leaves pending futures alone.
+
 Each task receives the preceding task's output. An empty workflow returns its input. A task failure stops execution and raises TaskExecutionError, preserving the original exception as its cause.
 
 ```mermaid

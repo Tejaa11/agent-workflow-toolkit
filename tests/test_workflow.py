@@ -1,3 +1,6 @@
+import asyncio
+import inspect
+
 import pytest
 
 from agent_workflow import Task, TaskExecutionError, Workflow
@@ -53,3 +56,52 @@ def test_workflow_can_be_reused():
     workflow = Workflow([Task("double", lambda value: value * 2)])
     assert workflow.run(2) == 4
     assert workflow.run(5) == 10
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_awaitable_result_stops_workflow(tracked):
+    visited = []
+
+    async def async_task(value):
+        visited.append(value)
+
+    class AsyncCallable:
+        async def __call__(self, value):
+            visited.append(value)
+
+    coroutine = async_task(1)
+    try:
+        for function in (async_task, AsyncCallable(), lambda value: coroutine):
+            workflow = Workflow([
+                Task("async", function),
+                Task("later", visited.append),
+            ])
+            run = workflow.run_with_report if tracked else workflow.run
+            with pytest.raises(TaskExecutionError) as caught:
+                run(1)
+            error = caught.value
+            assert error.task_name == "async"
+            assert isinstance(error.__cause__, TypeError)
+            assert "synchronous" in str(error.__cause__)
+            assert visited == []
+            if tracked:
+                assert error.report.status == "failed"
+                failed, skipped = error.report.tasks
+                assert (failed.status, failed.error_type) == ("failed", "TypeError")
+                assert skipped.status == "skipped"
+            else:
+                assert error.report is None
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CLOSED
+    finally:
+        coroutine.close()
+
+
+def test_rejecting_a_future_leaves_it_pending():
+    loop = asyncio.new_event_loop()
+    try:
+        future = loop.create_future()
+        with pytest.raises(TypeError, match="synchronous"):
+            Task("future", lambda value: future).run(None)
+        assert not future.done()
+    finally:
+        loop.close()
