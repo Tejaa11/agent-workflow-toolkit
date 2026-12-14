@@ -88,6 +88,16 @@ except TaskExecutionError as error:
     print(error.report.tasks[1].status)  # skipped
 ```
 
+Export a report as JSON-ready data, or straight to a string, with no extra dependency:
+
+```python
+output, report = workflow.run_with_report("input")
+report.to_dict()   # {'status': 'succeeded', 'elapsed_seconds': 0.5, 'tasks': [...]}
+report.to_json()   # the same as one JSON string; to_json(indent=2) pretty-prints
+```
+
+Each task is `{"index", "name", "status", "elapsed_seconds", "error_type"}`. A skipped task and a succeeded one both have `error_type: null`, and a skipped task has `elapsed_seconds: null`. An empty workflow exports `"tasks": []`. The export contains only what the dataclasses hold — no inputs, outputs, exception messages or tracebacks.
+
 Reports are immutable and contain task names, positions, statuses, elapsed seconds, and exception type names for failed tasks. Skipped tasks have no elapsed time. Inputs, outputs, exception messages and tracebacks are not included in reports. Keep secrets out of task names; the original chained exception can contain sensitive data. The library does not automatically log or export reports. The original `run()` method does not collect reports.
 
 ## Contribute
@@ -104,9 +114,9 @@ Please submit work that genuinely improves the project, not duplicate or artific
 
 ## Scope and roadmap
 
-Implemented: synchronous sequential execution, error propagation and optional in-memory execution reports.
+Implemented: synchronous sequential execution, error propagation, optional in-memory execution reports and JSON export of a report.
 
-Proposed, not implemented: JSON export, wider compatibility testing, retry policies, async execution, persistence, branching and model adapters. See [open issues](https://github.com/shindepratish/agent-workflow-toolkit/issues) for current priorities. New capabilities should be justified by concrete developer needs.
+Proposed, not implemented: wider compatibility testing, retry policies, async execution, persistence, branching and model adapters. See [open issues](https://github.com/shindepratish/agent-workflow-toolkit/issues) for current priorities. New capabilities should be justified by concrete developer needs.
 
 The synchronous runner is intended only for synchronous tasks. Do not use untrusted task functions. See [architecture](docs/architecture.md) for implementation details and [security policy](SECURITY.md) for reporting and limitations.
 

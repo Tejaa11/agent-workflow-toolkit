@@ -1,3 +1,4 @@
+import json
 from dataclasses import FrozenInstanceError, asdict
 
 import pytest
@@ -124,3 +125,70 @@ def test_interrupt_is_not_converted_to_task_failure():
 
     with pytest.raises(KeyboardInterrupt):
         Workflow([Task("interrupt", interrupt)]).run_with_report(None)
+
+
+def test_export_successful_report_as_json_ready_data():
+    _, report = Workflow([Task("identity", lambda value: value)]).run_with_report(1)
+
+    assert report.to_dict() == {
+        "status": "succeeded",
+        "elapsed_seconds": report.elapsed_seconds,
+        "tasks": [{
+            "index": 0,
+            "name": "identity",
+            "status": "succeeded",
+            "elapsed_seconds": report.tasks[0].elapsed_seconds,
+            "error_type": None,
+        }],
+    }
+    assert json.loads(report.to_json()) == report.to_dict()
+
+
+def test_export_failed_report_marks_skipped_tasks_as_null():
+    def fail(value):
+        raise ValueError("private error detail")
+
+    workflow = Workflow([Task("ok", lambda value: value), Task("fail", fail), Task("later", fail)])
+    with pytest.raises(TaskExecutionError) as caught:
+        workflow.run_with_report(1)
+
+    exported = caught.value.report.to_dict()
+    assert exported["status"] == "failed"
+    assert [(t["index"], t["status"], t["error_type"]) for t in exported["tasks"]] == [
+        (0, "succeeded", None),
+        (1, "failed", "ValueError"),
+        (2, "skipped", None),
+    ]
+    assert exported["tasks"][2]["elapsed_seconds"] is None
+
+
+def test_export_empty_report_has_no_tasks():
+    _, report = Workflow([]).run_with_report(1)
+
+    assert report.to_dict() == {
+        "status": "succeeded",
+        "elapsed_seconds": report.elapsed_seconds,
+        "tasks": [],
+    }
+
+
+def test_export_carries_no_payloads_messages_or_tracebacks():
+    def fail(value):
+        raise ValueError("secret-message")
+
+    with pytest.raises(TaskExecutionError) as caught:
+        Workflow([Task("secret-task-name", fail)]).run_with_report("secret-payload")
+
+    dumped = caught.value.report.to_json()
+    assert "secret-payload" not in dumped
+    assert "secret-message" not in dumped
+    assert "Traceback" not in dumped
+    assert "secret-task-name" in dumped  # task names are documented as exported
+
+
+def test_export_pretty_json_round_trips():
+    _, report = Workflow([Task("identity", lambda value: value)]).run_with_report(1)
+
+    pretty = report.to_json(indent=2)
+    assert "\n" in pretty
+    assert json.loads(pretty) == report.to_dict()
