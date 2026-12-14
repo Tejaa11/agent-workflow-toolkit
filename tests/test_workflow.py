@@ -105,3 +105,35 @@ def test_rejecting_a_future_leaves_it_pending():
         assert not future.done()
     finally:
         loop.close()
+
+
+def test_custom_awaitable_is_rejected_without_awaiting_or_closing():
+    class Awaitable:
+        def __await__(self):
+            pytest.fail("the runner must not await the result")
+
+        def close(self):
+            pytest.fail("the runner must not close a caller-owned awaitable")
+
+    with pytest.raises(TypeError, match="synchronous"):
+        Task("custom", lambda value: Awaitable()).run(None)
+
+
+def test_suspended_coroutine_remains_owned_by_the_caller():
+    class Pause:
+        def __await__(self):
+            yield
+
+    async def work():
+        await Pause()
+
+    coroutine = work()
+    try:
+        coroutine.send(None)
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_SUSPENDED
+        with pytest.raises(TypeError, match="synchronous"):
+            Task("suspended", lambda value: coroutine).run(None)
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_SUSPENDED
+    finally:
+        coroutine.close()
+    assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CLOSED

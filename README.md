@@ -47,7 +47,9 @@ print(workflow.run("  Hello world  "))
 # {'text': 'hello world', 'words': 2}
 ```
 
-Tasks must be synchronous. Returning an awaitable (including from an `async def` task) fails the task with a `TypeError` as the cause of `TaskExecutionError`. The runner closes unstarted native coroutines, never awaits results and leaves pending futures alone.
+Tasks must be synchronous. Returning an awaitable (including from an `async def` task) fails the task with a `TypeError` as the cause of `TaskExecutionError`. The runner never awaits results.
+
+Returning an unstarted native coroutine transfers responsibility for closing it to the runner. It closes the coroutine without executing its body, so tasks must not return a coroutine they intend to use later. The caller remains responsible for already-started coroutines, futures and other awaitables. The runner neither closes nor cancels them.
 
 Each task receives the preceding task's output. An empty workflow returns its input. A task failure stops execution and raises TaskExecutionError, preserving the original exception as its cause.
 

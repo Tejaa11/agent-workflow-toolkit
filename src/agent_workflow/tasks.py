@@ -22,7 +22,7 @@ class Task:
     def run(self, value: Any) -> Any:
         result = self.function(value)
         if inspect.isawaitable(result):
-            # Dispose of fresh coroutines without disturbing work already in progress.
+            # By contract, only unstarted native coroutines transfer to us.
             if (
                 inspect.iscoroutine(result)
                 and inspect.getcoroutinestate(result) == inspect.CORO_CREATED
