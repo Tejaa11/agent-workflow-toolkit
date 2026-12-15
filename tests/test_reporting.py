@@ -127,6 +127,82 @@ def test_interrupt_is_not_converted_to_task_failure():
         Workflow([Task("interrupt", interrupt)]).run_with_report(None)
 
 
+def test_run_with_report_first_task_failure(monkeypatch):
+    set_clock(monkeypatch, 1.0, 1.1, 1.4, 1.5)
+    called = False
+
+    def fail(_value):
+        raise ValueError("bad")
+
+    def later(value):
+        nonlocal called
+        called = True
+        return value
+
+    workflow = Workflow([Task("first", fail), Task("second", later), Task("third", later)])
+    with pytest.raises(TaskExecutionError) as exc_info:
+        workflow.run_with_report(1)
+
+    assert not called
+    assert isinstance(exc_info.value.__cause__, ValueError)
+    report = exc_info.value.report
+    assert report is not None
+    assert report.status == "failed"
+    assert [(t.index, t.name, t.status, t.error_type) for t in report.tasks] == [
+        (0, "first", "failed", "ValueError"),
+        (1, "second", "skipped", None),
+        (2, "third", "skipped", None),
+    ]
+
+
+def test_run_with_report_last_task_failure(monkeypatch):
+    set_clock(monkeypatch, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8)
+
+    def fail(_value):
+        raise RuntimeError("last")
+
+    workflow = Workflow([
+        Task("first", lambda v: v + 1),
+        Task("second", lambda v: v * 2),
+        Task("last", fail),
+    ])
+    with pytest.raises(TaskExecutionError) as exc_info:
+        workflow.run_with_report(3)
+
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+    report = exc_info.value.report
+    assert report is not None
+    assert report.status == "failed"
+    assert [(t.index, t.name, t.status, t.error_type) for t in report.tasks] == [
+        (0, "first", "succeeded", None),
+        (1, "second", "succeeded", None),
+        (2, "last", "failed", "RuntimeError"),
+    ]
+
+
+def test_run_with_report_reused_after_failure(monkeypatch):
+    set_clock(monkeypatch, 3.0, 3.1, 3.2, 3.3, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5)
+
+    def positive_only(value):
+        if value < 0:
+            raise ValueError("negative")
+        return value + 1
+
+    workflow = Workflow([Task("positive", positive_only), Task("double", lambda v: v * 2)])
+    with pytest.raises(TaskExecutionError) as exc_info:
+        workflow.run_with_report(-1)
+    assert exc_info.value.report is not None
+    assert [t.status for t in exc_info.value.report.tasks] == ["failed", "skipped"]
+
+    result, report = workflow.run_with_report(2)
+    assert result == 6
+    assert report.status == "succeeded"
+    assert [(t.index, t.name, t.status, t.error_type) for t in report.tasks] == [
+        (0, "positive", "succeeded", None),
+        (1, "double", "succeeded", None),
+    ]
+
+
 def test_export_successful_report_as_json_ready_data():
     _, report = Workflow([Task("identity", lambda value: value)]).run_with_report(1)
 
